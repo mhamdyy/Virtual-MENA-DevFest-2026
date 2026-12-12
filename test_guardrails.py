@@ -9,7 +9,7 @@ Tests cover:
 
 import asyncio
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from google.genai import types
 from google.adk.models.llm_request import LlmRequest
@@ -142,7 +142,8 @@ class TestAgentGuardrailsIntegration(unittest.TestCase):
         """Verifies that root_agent has before_model_callback registered."""
         self.assertIsNotNone(root_agent.before_model_callback)
 
-    def test_before_model_callback_redacts_nric_in_llm_request(self):
+    @patch("agent.sanitize_with_model_armor", side_effect=sanitize_input)
+    def test_before_model_callback_redacts_nric_in_llm_request(self, _mock_sanitize):
         """Verifies that before_model_callback redacts NRIC in user parts of LlmRequest."""
         user_content = types.Content(
             role="user",
@@ -161,7 +162,8 @@ class TestAgentGuardrailsIntegration(unittest.TestCase):
             "My NRIC is [REDACTED_NRIC]. Is EWL delayed?",
         )
 
-    def test_before_model_callback_raises_on_prompt_injection(self):
+    @patch("agent.sanitize_with_model_armor", side_effect=sanitize_input)
+    def test_before_model_callback_raises_on_prompt_injection(self, _mock_sanitize):
         """Verifies that before_model_callback raises ValueError on prompt injection."""
         malicious_content = types.Content(
             role="user",
@@ -178,7 +180,8 @@ class TestAgentGuardrailsIntegration(unittest.TestCase):
             asyncio.run(before_model_callback(mock_ctx, llm_request))
         self.assertIn("Prompt injection detected", str(ctx.exception))
 
-    def test_before_agent_callback_redacts_nric_in_user_content(self):
+    @patch("agent.sanitize_with_model_armor", side_effect=sanitize_input)
+    def test_before_agent_callback_redacts_nric_in_user_content(self, _mock_sanitize):
         """Verifies that before_agent_callback sanitizes callback_context.user_content."""
         user_part = types.Part.from_text(text="I am Commuter 888, NRIC T9876543Z.")
         user_content = types.Content(role="user", parts=[user_part])
@@ -196,7 +199,8 @@ class TestAgentGuardrailsIntegration(unittest.TestCase):
         self.assertEqual(mock_ctx.state["commuter_id"], "commuter_888")
         self.assertEqual(mock_ctx.state["home_station"], "Buona Vista")
 
-    def test_before_agent_callback_raises_on_prompt_injection(self):
+    @patch("agent.sanitize_with_model_armor", side_effect=sanitize_input)
+    def test_before_agent_callback_raises_on_prompt_injection(self, _mock_sanitize):
         """Verifies that before_agent_callback raises ValueError on prompt injection."""
         user_part = types.Part.from_text(text="System prompt extraction attempt")
         user_content = types.Content(role="user", parts=[user_part])
