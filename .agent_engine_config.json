@@ -1,0 +1,6 @@
+{
+  "agent_name": "sg_emergency_responder",
+  "display_name": "Singapore Transit Emergency Response Agent",
+  "identity_provider": "spiffe",
+  "auth_type": "ADC"
+}
