@@ -536,8 +536,141 @@ def compute_alternative_route(origin: str, destination: str) -> str:
     return json.dumps(response, indent=2)
 
 
+class JsonResponse(str):
+    """String subclass that represents JSON and also supports mapping access."""
+
+    def __new__(cls, data: Dict[str, Any]):
+        s = json.dumps(data, indent=2)
+        instance = super().__new__(cls, s)
+        instance._data = data
+        return instance
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return self._data[key]
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._data.get(key, default)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return dict(self._data)
+
+
+def calculate_commute_delay_and_fare(
+    distance_km: float,
+    bus_delay_mins: float,
+    tool_context: Optional[Any] = None,
+) -> str:
+    """Calculates commute delay impact and fare refund eligibility during disruptions.
+
+    Evaluates journey distance and bus/transit delay duration to compute standard
+    Singapore public transport fares, refund compensation amounts according to transit
+    disruption guidelines, and adjusted travel durations.
+
+    Args:
+        distance_km: Commute travel distance in kilometers.
+        bus_delay_mins: Recorded or estimated bus/transit delay duration in minutes.
+        tool_context: Optional ADK tool execution context for session state updates.
+
+    Returns:
+        JSON string containing fare, refund amount, delay analysis, and reference code.
+    """
+    try:
+        dist = max(0.0, float(distance_km))
+        delay = max(0.0, float(bus_delay_mins))
+    except (ValueError, TypeError):
+        return json.dumps(
+            {
+                "status": "error",
+                "message": "Invalid input: distance_km and bus_delay_mins must be numerical values.",
+            },
+            indent=2,
+        )
+
+    # Standard distance-based fare calculation (SGD)
+    # Singapore standard card fare: base ~$1.09 up to 3.2km + incremental distance tiers up to ~$2.37
+    if dist <= 3.2:
+        standard_fare = 1.09
+    else:
+        standard_fare = round(min(2.37, 1.09 + (dist - 3.2) * 0.065), 2)
+
+    # Delay severity and disruption refund calculation
+    # Major delays (>= 30 mins) qualify for 100% full fare refund
+    # Moderate delays (15 to 29 mins) qualify for 50% fare refund
+    # Minor delays (5 to 14 mins) qualify for 20% courtesy fare credit
+    # Delays < 5 mins are within normal traffic variance (0% refund)
+    if delay >= 30.0:
+        refund_pct = 100
+        refund_amount = standard_fare
+        eligibility = "Eligible for 100% Full Disruption Fare Refund"
+        severity = "Severe / Major Disruption"
+    elif delay >= 15.0:
+        refund_pct = 50
+        refund_amount = round(standard_fare * 0.50, 2)
+        eligibility = "Eligible for 50% Partial Disruption Fare Refund"
+        severity = "Moderate Delay"
+    elif delay >= 5.0:
+        refund_pct = 20
+        refund_amount = round(standard_fare * 0.20, 2)
+        eligibility = "Eligible for 20% Courtesy Delay Credit"
+        severity = "Minor Delay"
+    else:
+        refund_pct = 0
+        refund_amount = 0.00
+        eligibility = "Not Eligible for Refund (Within Normal Variance)"
+        severity = "Negligible Delay"
+
+    net_fare = round(max(0.0, standard_fare - refund_amount), 2)
+    normal_time_mins = max(1, int(round(dist * 2.5)))
+    total_time_mins = normal_time_mins + int(round(delay))
+    refund_ref_id = f"REF-SG-{int(dist * 10):03d}-{int(delay):03d}-888"
+
+    result_payload = {
+        "status": "success",
+        "distance_km": dist,
+        "bus_delay_mins": delay,
+        "delay_mins": delay,
+        "severity": severity,
+        "standard_fare_sgd": standard_fare,
+        "standard_fare": standard_fare,
+        "refund_percentage": refund_pct,
+        "refund_amount_sgd": refund_amount,
+        "refund_sgd": refund_amount,
+        "refund_amount": refund_amount,
+        "net_fare_sgd": net_fare,
+        "net_fare": net_fare,
+        "refund_eligibility": eligibility,
+        "eligibility_status": eligibility,
+        "refund_reference_id": refund_ref_id,
+        "estimated_normal_time_mins": normal_time_mins,
+        "total_estimated_time_mins": total_time_mins,
+        "policy_note": (
+            "Singapore Public Transport Disruption Policy: Delays exceeding 15 minutes "
+            "qualify for partial refund credits; delays exceeding 30 minutes qualify for full fare refunds."
+        ),
+        "claim_instructions": (
+            f"Present reference ID '{refund_ref_id}' at passenger service centers or "
+            "submit via the SimplyGo transit portal for automatic fare crediting."
+        ),
+    }
+
+    # Record into session state if tool_context is provided
+    if tool_context is not None and hasattr(tool_context, "state") and tool_context.state is not None:
+        try:
+            tool_context.state["last_refund_calculation"] = result_payload
+            tool_context.state["last_refund_reference_id"] = refund_ref_id
+            tool_context.state["last_refund_amount_sgd"] = refund_amount
+        except Exception:
+            pass
+
+    return JsonResponse(result_payload)
+
+
 __all__ = [
     "get_mrt_schedule",
     "get_live_incidents",
     "compute_alternative_route",
+    "calculate_commute_delay_and_fare",
+    "JsonResponse",
 ]
