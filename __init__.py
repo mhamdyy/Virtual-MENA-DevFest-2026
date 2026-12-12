@@ -13,6 +13,11 @@ try:
         commuter_memory_bank,
         root_agent,
     )
+    from .guardrails import (
+        PROMPT_INJECTION_KEYWORDS,
+        check_prompt_injection,
+        sanitize_input,
+    )
 except ImportError:
     from agent import (
         COMMUTER_MEMORY_BANK,
@@ -22,6 +27,11 @@ except ImportError:
         commuter_memory_bank,
         root_agent,
     )
+    from guardrails import (
+        PROMPT_INJECTION_KEYWORDS,
+        check_prompt_injection,
+        sanitize_input,
+    )
 
 __all__ = [
     "root_agent",
@@ -30,4 +40,7 @@ __all__ = [
     "CommuterMemoryBank",
     "commuter_memory_bank",
     "calculate_commute_delay_and_fare",
+    "sanitize_input",
+    "check_prompt_injection",
+    "PROMPT_INJECTION_KEYWORDS",
 ]

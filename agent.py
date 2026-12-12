@@ -9,9 +9,12 @@ from typing import Any, Dict, Optional
 from google.adk.agents import Agent
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.apps import App
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
 from google.adk.tools.preload_memory_tool import PreloadMemoryTool
 
 try:
+    from .guardrails import sanitize_input
     from .tools import (
         calculate_commute_delay_and_fare,
         compute_alternative_route,
@@ -19,6 +22,7 @@ try:
         get_mrt_schedule,
     )
 except ImportError:
+    from guardrails import sanitize_input
     from tools import (
         calculate_commute_delay_and_fare,
         compute_alternative_route,
@@ -85,8 +89,15 @@ async def before_agent_callback(callback_context: CallbackContext) -> None:
 
     Populates session state with commuter profile attributes (such as commuter_id
     and home_station) from the Commuter Memory Bank so that the agent maintains
-    persistent context across interaction turns.
+    persistent context across interaction turns. Also sanitizes any incoming
+    user prompt text.
     """
+    # Sanitize incoming user content if available
+    if callback_context.user_content and getattr(callback_context.user_content, "parts", None):
+        for part in callback_context.user_content.parts:
+            if getattr(part, "text", None):
+                part.text = sanitize_input(part.text)
+
     state = callback_context.state
 
     # Establish default commuter identity if not present
@@ -105,6 +116,25 @@ async def before_agent_callback(callback_context: CallbackContext) -> None:
         if "commuter_888" not in state and commuter_id == "commuter_888":
             state["commuter_888"] = profile
 
+    return None
+
+
+async def before_model_callback(
+    callback_context: CallbackContext, llm_request: LlmRequest
+) -> Optional[LlmResponse]:
+    """Wraps and sanitizes incoming user prompts before sending them to the model.
+
+    Ensures that prompt injection attempts are blocked with a ValueError and
+    sensitive Singapore NRIC/FIN numbers are redacted in LLM request contents.
+    """
+    if llm_request and getattr(llm_request, "contents", None):
+        for content in llm_request.contents:
+            if getattr(content, "parts", None):
+                # Sanitize messages from user or without explicit role
+                if getattr(content, "role", "user") == "user":
+                    for part in content.parts:
+                        if getattr(part, "text", None):
+                            part.text = sanitize_input(part.text)
     return None
 
 
@@ -152,6 +182,7 @@ root_agent = Agent(
         PreloadMemoryTool(),
     ],
     before_agent_callback=before_agent_callback,
+    before_model_callback=before_model_callback,
     after_agent_callback=after_agent_callback,
 )
 
@@ -168,5 +199,7 @@ __all__ = [
     "commuter_memory_bank",
     "calculate_commute_delay_and_fare",
     "before_agent_callback",
+    "before_model_callback",
     "after_agent_callback",
+    "sanitize_input",
 ]
